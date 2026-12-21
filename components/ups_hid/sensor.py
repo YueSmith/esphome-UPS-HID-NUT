@@ -11,7 +11,6 @@ from esphome.const import (
     DEVICE_CLASS_POWER_FACTOR,
     DEVICE_CLASS_DURATION,
     DEVICE_CLASS_POWER,
-    DEVICE_CLASS_EMPTY,
     UNIT_PERCENT,
     UNIT_VOLT,
     UNIT_MINUTE,
@@ -105,12 +104,10 @@ SENSOR_TYPES = {
     # Additional missing sensor types from NUT analysis
     "battery_charge_low": {
         "unit": UNIT_PERCENT,
-        "device_class": DEVICE_CLASS_BATTERY,
         "accuracy_decimals": 0,
     },
     "battery_charge_warning": {
         "unit": UNIT_PERCENT,
-        "device_class": DEVICE_CLASS_BATTERY,
         "accuracy_decimals": 0,
     },
     "battery_runtime_low": {
