@@ -1339,7 +1339,7 @@ void ApcHidProtocol::read_missing_dynamic_values(UpsData &data) {
                                (static_cast<uint16_t>(runtime_report.data[2]) << 8);
     if (runtime_seconds > 0 && runtime_seconds != 0xFFFF) {
       data.battery.runtime_minutes = static_cast<float>(runtime_seconds) / 60.0f;
-      ESP_LOGI(APC_HID_TAG, "APC Battery runtime: %u seconds (%.1f minutes)", runtime_seconds,
+      ESP_LOGI(APC_HID_TAG, "APC Battery runtime: %u seconds (%.1f minutes)", static_cast<unsigned>(runtime_seconds),
                data.battery.runtime_minutes);
     }
   }
@@ -1351,7 +1351,7 @@ void ApcHidProtocol::read_missing_dynamic_values(UpsData &data) {
                             (static_cast<uint16_t>(active_power_report.data[2]) << 8);
     if (active_power > 0) {
       data.power.realpower_nominal = static_cast<float>(active_power);
-      ESP_LOGI(APC_HID_TAG, "APC ActivePower (realpower.nominal): %u W", active_power);
+      ESP_LOGI(APC_HID_TAG, "APC ActivePower (realpower.nominal): %u W", static_cast<unsigned>(active_power));
     }
   }
   
@@ -1489,7 +1489,7 @@ void ApcHidProtocol::parse_battery_runtime_low_report(const HidReport &report, U
   data.battery.runtime_low = static_cast<float>(time_raw) / 60.0f;
   
   ESP_LOGI(APC_HID_TAG, "APC Battery runtime low threshold: %.1f minutes (%u seconds)",
-           data.battery.runtime_low, time_raw);
+           data.battery.runtime_low, static_cast<unsigned>(time_raw));
 }
 
 void ApcHidProtocol::parse_manufacture_date_report(const HidReport &report, UpsData &data, bool is_battery) {
@@ -1560,7 +1560,8 @@ void ApcHidProtocol::parse_ups_delay_reboot_report(const HidReport &report, UpsD
 }
 
 std::string ApcHidProtocol::convert_apc_date(uint16_t date_value) {
-  ESP_LOGD(APC_HID_TAG, "Converting USB PDC date value: %u (0x%04X)", date_value, date_value);
+  ESP_LOGD(APC_HID_TAG, "Converting USB PDC date value: %u (0x%04X)",
+           static_cast<unsigned>(date_value), static_cast<unsigned>(date_value));
   
   if (date_value == 0) {
     return "not set";
@@ -1587,7 +1588,8 @@ std::string ApcHidProtocol::convert_apc_date(uint16_t date_value) {
   char date_str[16];
   snprintf(date_str, sizeof(date_str), "%04d/%02d/%02d", year, month, day);
   
-  ESP_LOGD(APC_HID_TAG, "Converted USB PDC date %u to %s", date_value, date_str);
+  ESP_LOGD(APC_HID_TAG, "Converted USB PDC date %u to %s",
+           static_cast<unsigned>(date_value), date_str);
   return std::string(date_str);
 }
 
