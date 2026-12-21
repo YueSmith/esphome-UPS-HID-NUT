@@ -24,7 +24,9 @@ struct DeviceInfo {
     PROTOCOL_APC_HID,
     PROTOCOL_CYBERPOWER_HID,
     PROTOCOL_GENERIC_HID,
-    PROTOCOL_POWERCOM_HID
+    PROTOCOL_POWERCOM_HID,
+    PROTOCOL_MGE_HID,
+    PROTOCOL_LIEBERT_HID
   };
   
   DetectedProtocol detected_protocol{PROTOCOL_UNKNOWN};
@@ -61,6 +63,9 @@ struct DeviceInfo {
       case PROTOCOL_APC_HID: return "APC HID";
       case PROTOCOL_CYBERPOWER_HID: return "CyberPower HID";
       case PROTOCOL_GENERIC_HID: return "Generic HID";
+      case PROTOCOL_POWERCOM_HID: return "PowerCOM HID";
+      case PROTOCOL_MGE_HID: return "MGE HID";
+      case PROTOCOL_LIEBERT_HID: return "Liebert HID";
       default: return "Unknown";
     }
   }

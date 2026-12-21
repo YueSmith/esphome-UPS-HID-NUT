@@ -23,12 +23,25 @@ struct BatteryData {
   std::string type{};                  // Battery chemistry type
   std::string mfr_date{};              // Battery manufacture date
   
+  // Explicit status flags reported by the UPS (-1 = unknown, 0 = false, 1 = true)
+  int8_t charging{-1};                 // Battery is charging
+  int8_t discharging{-1};              // Battery is discharging
+  int8_t below_capacity_limit{-1};     // Below remaining capacity limit (low battery)
+  int8_t shutdown_imminent{-1};        // Shutdown imminent
+  int8_t need_replacement{-1};         // Battery needs replacement
+
   // Validation and utility methods
   bool is_valid() const { 
     return !std::isnan(level) || !std::isnan(voltage) || !std::isnan(runtime_minutes);
   }
   
   bool is_low() const {
+    if (below_capacity_limit == 1 || shutdown_imminent == 1) {
+      return true;
+    }
+    if (below_capacity_limit == 0 && shutdown_imminent == 0) {
+      return false;
+    }
     return !std::isnan(level) && !std::isnan(charge_low) && level <= charge_low;
   }
   

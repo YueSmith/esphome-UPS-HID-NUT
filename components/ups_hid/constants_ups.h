@@ -177,6 +177,8 @@ namespace sensor_type {
     static constexpr const char* BATTERY_LEVEL = "battery_level";
     static constexpr const char* BATTERY_VOLTAGE = "battery_voltage";
     static constexpr const char* BATTERY_VOLTAGE_NOMINAL = "battery_voltage_nominal";
+    static constexpr const char* BATTERY_CHARGE_LOW = "battery_charge_low";
+    static constexpr const char* BATTERY_CHARGE_WARNING = "battery_charge_warning";
     static constexpr const char* RUNTIME = "runtime";
     static constexpr const char* INPUT_VOLTAGE = "input_voltage";
     static constexpr const char* INPUT_VOLTAGE_NOMINAL = "input_voltage_nominal";
@@ -200,6 +202,7 @@ namespace binary_sensor_type {
     static constexpr const char* ONLINE = "online";
     static constexpr const char* ON_BATTERY = "on_battery";
     static constexpr const char* LOW_BATTERY = "low_battery";
+    static constexpr const char* FAULT = "fault";
     static constexpr const char* OVERLOAD = "overload";
     static constexpr const char* BUCK = "buck";
     static constexpr const char* BOOST = "boost";
@@ -241,6 +244,8 @@ namespace protocol {
     static constexpr const char* CYBERPOWER = "CyberPower";
     static constexpr const char* GENERIC = "Generic";
     static constexpr const char* POWERCOM = "PowerCOM";
+    static constexpr const char* MGE = "MGE HID";
+    static constexpr const char* LIEBERT = "Phoenixtec/Liebert HID";
     static constexpr const char* NONE = "None";
 }
 

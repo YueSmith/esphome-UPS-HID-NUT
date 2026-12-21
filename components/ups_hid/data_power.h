@@ -27,6 +27,11 @@ struct PowerData {
   // Power status information
   std::string status{};                // Power status text (Online, On Battery, etc.)
   
+  // Explicit status flags reported by the UPS (-1 = unknown, 0 = false, 1 = true)
+  int8_t ac_present{-1};               // Mains/AC input present
+  int8_t overload{-1};                 // UPS overload flag
+  int8_t internal_failure{-1};         // UPS internal failure flag
+
   // Power quality indicators
   bool input_voltage_valid() const {
     return !std::isnan(input_voltage) && input_voltage > 50.0f && input_voltage < 300.0f;

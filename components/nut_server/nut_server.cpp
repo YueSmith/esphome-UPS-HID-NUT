@@ -73,7 +73,7 @@ void NutServerComponent::dump_config() {
 bool NutServerComponent::start_server() {
 #ifdef USE_ESP32
   // Create server socket
-  server_socket_ = socket(AF_INET, SOCK_STREAM, 0);
+  server_socket_ = ::socket(AF_INET, SOCK_STREAM, 0);
   if (server_socket_ < 0) {
     ESP_LOGE(TAG, "Failed to create socket: %d", errno);
     return false;
@@ -467,11 +467,16 @@ void NutServerComponent::handle_list_var(NutClient &client, const std::string &a
   
   // Standard NUT variables mapping to actual UPS data
   std::vector<std::string> variables = {
-    "ups.mfr", "ups.model", "ups.status", "ups.serial", "ups.firmware",
-    "battery.charge", "battery.voltage", "battery.voltage.nominal", "battery.runtime",
-    "input.voltage", "input.voltage.nominal", "input.frequency", 
-    "input.transfer.low", "input.transfer.high",
-    "output.voltage", "output.voltage.nominal", 
+    "device.mfr", "device.model", "device.serial", "device.type",
+    "ups.mfr", "ups.model", "ups.status", "ups.serial", "ups.firmware", "ups.mfr.date",
+    "ups.beeper.status", "ups.test.result",
+    "ups.delay.shutdown", "ups.delay.start", "ups.delay.reboot",
+    "ups.timer.shutdown", "ups.timer.start", "ups.timer.reboot",
+    "battery.charge", "battery.charge.low", "battery.voltage", "battery.voltage.nominal",
+    "battery.runtime", "battery.runtime.low", "battery.type",
+    "input.voltage", "input.voltage.nominal", "input.frequency",
+    "input.transfer.low", "input.transfer.high", "input.sensitivity",
+    "output.voltage", "output.voltage.nominal", "output.frequency",
     "ups.load", "ups.realpower.nominal", "ups.power.nominal"
   };
   
@@ -762,17 +767,35 @@ std::string NutServerComponent::get_ups_var(const std::string &var_name) {
     auto ups_data = ups_hid_->get_ups_data();
     
     // Device information variables
+    if (var_name == "device.mfr") return get_ups_manufacturer();
+    if (var_name == "device.model") return get_ups_model();
+    if (var_name == "device.type") return "ups";
+    if (var_name == "device.serial" && !ups_data.device.serial_number.empty()) {
+      return ups_data.device.serial_number;
+    }
     if (var_name == "ups.serial" && !ups_data.device.serial_number.empty()) {
       return ups_data.device.serial_number;
     }
     if (var_name == "ups.firmware" && !ups_data.device.firmware_version.empty()) {
       return ups_data.device.firmware_version;
     }
+    if (var_name == "ups.mfr.date" && !ups_data.device.mfr_date.empty()) {
+      return ups_data.device.mfr_date;
+    }
+    if (var_name == "ups.beeper.status" && !ups_data.config.beeper_status.empty()) {
+      return ups_data.config.beeper_status;
+    }
+    if (var_name == "ups.test.result" && !ups_data.test.ups_test_result.empty()) {
+      return ups_data.test.ups_test_result;
+    }
     
     // Battery variables
     if (var_name == "battery.charge") {
       float battery_level = ups_hid_->get_battery_level();
       if (battery_level >= 0) return std::to_string(static_cast<int>(battery_level));
+    }
+    if (var_name == "battery.charge.low" && !std::isnan(ups_data.battery.charge_low)) {
+      return std::to_string(static_cast<int>(ups_data.battery.charge_low));
     }
     if (var_name == "battery.voltage" && !std::isnan(ups_data.battery.voltage)) {
       return format_nut_value(std::to_string(ups_data.battery.voltage));
@@ -783,6 +806,12 @@ std::string NutServerComponent::get_ups_var(const std::string &var_name) {
     if (var_name == "battery.runtime") {
       float runtime_minutes = ups_hid_->get_runtime_minutes();
       if (runtime_minutes > 0) return std::to_string(static_cast<int>(runtime_minutes * 60));
+    }
+    if (var_name == "battery.runtime.low" && !std::isnan(ups_data.battery.runtime_low)) {
+      return std::to_string(static_cast<int>(ups_data.battery.runtime_low * 60.0f));
+    }
+    if (var_name == "battery.type" && !ups_data.battery.type.empty()) {
+      return ups_data.battery.type;
     }
     
     // Input power variables
@@ -802,6 +831,9 @@ std::string NutServerComponent::get_ups_var(const std::string &var_name) {
     if (var_name == "input.transfer.high" && !std::isnan(ups_data.power.input_transfer_high)) {
       return format_nut_value(std::to_string(ups_data.power.input_transfer_high));
     }
+    if (var_name == "input.sensitivity" && !ups_data.config.input_sensitivity.empty()) {
+      return ups_data.config.input_sensitivity;
+    }
     
     // Output power variables
     if (var_name == "output.voltage") {
@@ -810,6 +842,29 @@ std::string NutServerComponent::get_ups_var(const std::string &var_name) {
     }
     if (var_name == "output.voltage.nominal" && !std::isnan(ups_data.power.output_voltage_nominal)) {
       return format_nut_value(std::to_string(ups_data.power.output_voltage_nominal));
+    }
+    if (var_name == "output.frequency" && !std::isnan(ups_data.power.frequency)) {
+      return format_nut_value(std::to_string(ups_data.power.frequency));
+    }
+
+    // Delay and timer variables
+    if (var_name == "ups.delay.shutdown" && ups_data.config.delay_shutdown >= 0) {
+      return std::to_string(ups_data.config.delay_shutdown);
+    }
+    if (var_name == "ups.delay.start" && ups_data.config.delay_start >= 0) {
+      return std::to_string(ups_data.config.delay_start);
+    }
+    if (var_name == "ups.delay.reboot" && ups_data.config.delay_reboot >= 0) {
+      return std::to_string(ups_data.config.delay_reboot);
+    }
+    if (var_name == "ups.timer.shutdown" && ups_data.test.timer_shutdown != -1) {
+      return std::to_string(ups_data.test.timer_shutdown);
+    }
+    if (var_name == "ups.timer.start" && ups_data.test.timer_start != -1) {
+      return std::to_string(ups_data.test.timer_start);
+    }
+    if (var_name == "ups.timer.reboot" && ups_data.test.timer_reboot != -1) {
+      return std::to_string(ups_data.test.timer_reboot);
     }
     
     // Load and power variables
@@ -970,6 +1025,11 @@ std::string NutServerComponent::get_ups_status() const {
   if (ups_hid_->is_charging()) {
     if (!status.empty()) status += " ";
     status += "CHRG";  // Charging
+  }
+
+  if (ups_hid_->is_overloaded()) {
+    if (!status.empty()) status += " ";
+    status += "OVER";  // Overload
   }
   
   if (ups_hid_->has_fault()) {

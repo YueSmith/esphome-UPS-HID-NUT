@@ -654,13 +654,3 @@ std::unique_ptr<UpsProtocolBase> create_powercom_protocol(UpsHidComponent* paren
 
 } // namespace ups_hid
 } // namespace esphome
-
-// Register PowerCOM protocol for vendor ID 0x0D9F
-REGISTER_UPS_PROTOCOL_FOR_VENDOR(
-    0x0D9F,                         // vendor_id
-    powercom_protocol,             // protocol_name (для внутреннего использования)
-    esphome::ups_hid::create_powercom_protocol, // creator_func
-    "PowerCOM HID",                // name_str
-    "PowerCOM WOW series UPS protocol with HID support", // desc_str
-    80                             // priority
-);

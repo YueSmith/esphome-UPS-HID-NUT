@@ -2,6 +2,7 @@
 
 import esphome.codegen as cg
 import esphome.config_validation as cv
+from esphome.components.esp32 import add_idf_component, idf_version
 from esphome.const import (
     CONF_ID,
     CONF_UPDATE_INTERVAL,
@@ -120,9 +121,9 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(
                 CONF_PROTOCOL_TIMEOUT, default="15s"
             ): validate_protocol_timeout,
-            # Protocol selection: auto (default), apc, cyberpower, generic
+            # Protocol selection: auto (default), apc, cyberpower, generic, powercom, mge, liebert
             cv.Optional(CONF_PROTOCOL, default="auto"): cv.one_of(
-                "auto", "apc", "cyberpower", "generic", "powercom", lower=True
+                "auto", "apc", "cyberpower", "generic", "powercom", "mge", "liebert", lower=True
             ),
             # Fallback nominal voltage (European 230V default for international compatibility)
             cv.Optional(CONF_FALLBACK_NOMINAL_VOLTAGE, default="230V"): validate_fallback_nominal_voltage,
@@ -134,6 +135,10 @@ CONFIG_SCHEMA = cv.All(
 
 
 async def to_code(config):
+    # ESP-IDF 6.0 moved the USB Host stack to an external component
+    if idf_version() >= cv.Version(6, 0, 0):
+        add_idf_component(name="espressif/usb", ref="1.6.1")
+
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
 

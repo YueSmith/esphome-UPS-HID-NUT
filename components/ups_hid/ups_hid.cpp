@@ -9,6 +9,8 @@
 #include "protocol_apc.h"
 #include "protocol_cyberpower.h"
 #include "protocol_powercom.h"
+#include "protocol_mge.h"
+#include "protocol_liebert.h"
  
 #include "protocol_generic.h"
 #include "esphome/core/log.h"
@@ -310,15 +312,19 @@ void UpsHidComponent::update_sensors() {
       value = ups_data_.power.input_transfer_low;
     } else if (type == sensor_type::INPUT_TRANSFER_HIGH && !std::isnan(ups_data_.power.input_transfer_high)) {
       value = ups_data_.power.input_transfer_high;
+    } else if (type == sensor_type::BATTERY_CHARGE_LOW && !std::isnan(ups_data_.battery.charge_low)) {
+      value = ups_data_.battery.charge_low;
+    } else if (type == sensor_type::BATTERY_CHARGE_WARNING && !std::isnan(ups_data_.battery.charge_warning)) {
+      value = ups_data_.battery.charge_warning;
     } else if (type == sensor_type::BATTERY_RUNTIME_LOW && !std::isnan(ups_data_.battery.runtime_low)) {
       value = ups_data_.battery.runtime_low;
     } else if (type == sensor_type::UPS_REALPOWER_NOMINAL && !std::isnan(ups_data_.power.realpower_nominal)) {
       value = ups_data_.power.realpower_nominal;
-    } else if (type == sensor_type::UPS_DELAY_SHUTDOWN && !std::isnan(ups_data_.config.delay_shutdown)) {
+    } else if (type == sensor_type::UPS_DELAY_SHUTDOWN && ups_data_.config.delay_shutdown >= 0) {
       value = ups_data_.config.delay_shutdown;
-    } else if (type == sensor_type::UPS_DELAY_START && !std::isnan(ups_data_.config.delay_start)) {
+    } else if (type == sensor_type::UPS_DELAY_START && ups_data_.config.delay_start >= 0) {
       value = ups_data_.config.delay_start;
-    } else if (type == sensor_type::UPS_DELAY_REBOOT && !std::isnan(ups_data_.config.delay_reboot)) {
+    } else if (type == sensor_type::UPS_DELAY_REBOOT && ups_data_.config.delay_reboot >= 0) {
       value = ups_data_.config.delay_reboot;
     } else if (type == sensor_type::UPS_TIMER_REBOOT && ups_data_.test.timer_reboot != -1) {
       value = ups_data_.test.timer_reboot;
@@ -342,12 +348,20 @@ void UpsHidComponent::update_sensors() {
     
     bool state = false;
     
-    if (type == binary_sensor_type::ONLINE && ups_data_.power.input_voltage_valid()) {
-      state = true;
-    } else if (type == binary_sensor_type::ON_BATTERY && ups_data_.power.input_voltage_valid()) {
-      state = false; // Opposite of online
+    if (type == binary_sensor_type::ONLINE) {
+      state = is_online_unlocked_();
+    } else if (type == binary_sensor_type::ON_BATTERY) {
+      state = is_on_battery_unlocked_();
     } else if (type == binary_sensor_type::LOW_BATTERY) {
-      state = ups_data_.battery.is_low();
+      state = is_low_battery_unlocked_();
+    } else if (type == binary_sensor_type::FAULT) {
+      state = has_fault_unlocked_();
+    } else if (type == binary_sensor_type::OVERLOAD) {
+      state = is_overloaded_unlocked_();
+    } else if (type == binary_sensor_type::CHARGING) {
+      state = is_charging_unlocked_();
+    } else if (type == binary_sensor_type::DISCHARGING) {
+      state = ups_data_.battery.discharging == 1 || is_on_battery_unlocked_();
     }
     
     sensor->publish_state(state);
@@ -670,17 +684,91 @@ void UpsHidComponent::set_fast_polling_mode(bool enable) {
   }
 }
 
+// Status helpers assume data_mutex_ is already held by the caller.
+bool UpsHidComponent::is_online_unlocked_() const {
+  const auto &power = ups_data_.power;
+  const auto &battery = ups_data_.battery;
+  if (power.ac_present >= 0) {
+    return power.ac_present == 1 && battery.discharging != 1;
+  }
+  if (battery.discharging == 1) {
+    return false;
+  }
+  if (!power.status.empty()) {
+    if (power.status.rfind("On Battery", 0) == 0 || power.status.rfind("OB", 0) == 0) {
+      return false;
+    }
+    if (power.status.rfind("Online", 0) == 0 || power.status.rfind("OL", 0) == 0) {
+      return true;
+    }
+  }
+  return power.input_voltage_valid();
+}
+
+bool UpsHidComponent::is_on_battery_unlocked_() const {
+  const auto &power = ups_data_.power;
+  const auto &battery = ups_data_.battery;
+  if (battery.discharging == 1 || power.ac_present == 0) {
+    return true;
+  }
+  if (power.ac_present == 1) {
+    return false;
+  }
+  if (!power.status.empty()) {
+    if (power.status.rfind("On Battery", 0) == 0 || power.status.rfind("OB", 0) == 0) {
+      return true;
+    }
+    if (power.status.rfind("Online", 0) == 0 || power.status.rfind("OL", 0) == 0) {
+      return false;
+    }
+  }
+  return !power.input_voltage_valid();
+}
+
+bool UpsHidComponent::is_low_battery_unlocked_() const {
+  return ups_data_.battery.is_low();
+}
+
+bool UpsHidComponent::is_charging_unlocked_() const {
+  const auto &battery = ups_data_.battery;
+  if (battery.charging >= 0) {
+    return battery.charging == 1;
+  }
+  if (battery.discharging == 1) {
+    return false;
+  }
+  return is_online_unlocked_() &&
+         battery.is_valid() &&
+         !std::isnan(battery.level) &&
+         battery.level < 100.0f;
+}
+
+bool UpsHidComponent::has_fault_unlocked_() const {
+  const auto &power = ups_data_.power;
+  if (power.internal_failure >= 0) {
+    return power.internal_failure == 1;
+  }
+  return power.is_input_out_of_range() ||
+         (!power.is_valid() && !ups_data_.battery.is_valid());
+}
+
+bool UpsHidComponent::is_overloaded_unlocked_() const {
+  const auto &power = ups_data_.power;
+  if (power.overload >= 0) {
+    return power.overload == 1;
+  }
+  return power.is_overloaded();
+}
+
 // Convenient state getters for lambda expressions (no sensor entities required)
 bool UpsHidComponent::is_online() const {
   std::lock_guard<std::mutex> lock(data_mutex_);
-  // UPS is online when input voltage is valid (same logic as binary sensor update)
-  return ups_data_.power.input_voltage_valid();
+  return is_online_unlocked_();
 }
 
 bool UpsHidComponent::is_on_battery() const {
   std::lock_guard<std::mutex> lock(data_mutex_);
-  // UPS is on battery when NOT online (opposite of online state)
-  return !ups_data_.power.input_voltage_valid();
+  return is_on_battery_unlocked_();
 }
 
 bool UpsHidComponent::is_low_battery() const {
@@ -691,24 +779,17 @@ bool UpsHidComponent::is_low_battery() const {
 
 bool UpsHidComponent::is_charging() const {
   std::lock_guard<std::mutex> lock(data_mutex_);
-  // Charging when online AND battery level is not 100%
-  return ups_data_.power.input_voltage_valid() && 
-         ups_data_.battery.is_valid() && 
-         !std::isnan(ups_data_.battery.level) && 
-         ups_data_.battery.level < 100.0f;
+  return is_charging_unlocked_();
 }
 
 bool UpsHidComponent::has_fault() const {
   std::lock_guard<std::mutex> lock(data_mutex_);
-  // Check for various fault conditions based on available data
-  return ups_data_.power.is_input_out_of_range() || 
-         (!ups_data_.power.is_valid() && !ups_data_.battery.is_valid());
+  return has_fault_unlocked_();
 }
 
 bool UpsHidComponent::is_overloaded() const {
   std::lock_guard<std::mutex> lock(data_mutex_);
-  // Use power's built-in overload detection
-  return ups_data_.power.is_overloaded();
+  return is_overloaded_unlocked_();
 }
 
 float UpsHidComponent::get_battery_level() const {

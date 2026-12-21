@@ -1,5 +1,11 @@
 #include "protocol_factory.h"
 #include "ups_hid.h"
+#include "protocol_apc.h"
+#include "protocol_cyberpower.h"
+#include "protocol_powercom.h"
+#include "protocol_mge.h"
+#include "protocol_liebert.h"
+#include "protocol_generic.h"
 #include "esphome/core/log.h"
 #include <algorithm>
 
@@ -26,8 +32,57 @@ void ProtocolFactory::ensure_initialized() {
     // This function exists for explicit initialization if needed
     static bool initialized = false;
     if (!initialized) {
-        ESP_LOGD(FACTORY_TAG, "Protocol factory registries initialized");
+        // Mark first so the registration helpers do not recurse.
         initialized = true;
+
+        auto add_vendor = [](uint16_t vendor_id, const char *name, const char *description, int priority,
+                             CreatorFunc creator) {
+            ProtocolInfo info;
+            info.creator = std::move(creator);
+            info.name = name;
+            info.description = description;
+            info.supported_vendors = {vendor_id};
+            info.priority = priority;
+            register_protocol_for_vendor(vendor_id, info);
+        };
+
+        add_vendor(0x051D, "APC HID Protocol",
+                   "APC Back-UPS and Smart-UPS HID protocol implementation", 100,
+                   [](UpsHidComponent *parent) -> std::unique_ptr<UpsProtocolBase> {
+                       return std::unique_ptr<UpsProtocolBase>(new ApcHidProtocol(parent));
+                   });
+        add_vendor(0x0764, "CyberPower HID Protocol",
+                   "CyberPower CP series HID protocol implementation", 100,
+                   [](UpsHidComponent *parent) -> std::unique_ptr<UpsProtocolBase> {
+                       return std::unique_ptr<UpsProtocolBase>(new CyberPowerProtocol(parent));
+                   });
+        add_vendor(0x0D9F, "PowerCOM HID",
+                   "PowerCOM WOW series UPS protocol with HID support", 80,
+                   [](UpsHidComponent *parent) -> std::unique_ptr<UpsProtocolBase> {
+                       return std::unique_ptr<UpsProtocolBase>(new PowercomHidProtocol(parent));
+                   });
+        add_vendor(0x0463, "MGE HID Protocol",
+                   "MGE/Eaton HID protocol for SANTAK TG-BOX and compatible UPS models", 100,
+                   [](UpsHidComponent *parent) -> std::unique_ptr<UpsProtocolBase> {
+                       return std::unique_ptr<UpsProtocolBase>(new MgeHidProtocol(parent));
+                   });
+        add_vendor(0x06DA, "Phoenixtec/Liebert HID Protocol",
+                   "Phoenixtec/Liebert HID protocol for SANTAK Orando and compatible UPS models", 100,
+                   [](UpsHidComponent *parent) -> std::unique_ptr<UpsProtocolBase> {
+                       return std::unique_ptr<UpsProtocolBase>(new LiebertHidProtocol(parent));
+                   });
+
+        ProtocolInfo fallback;
+        fallback.creator = [](UpsHidComponent *parent) -> std::unique_ptr<UpsProtocolBase> {
+            return std::unique_ptr<UpsProtocolBase>(new GenericHidProtocol(parent));
+        };
+        fallback.name = "Generic HID Protocol";
+        fallback.description = "Universal HID protocol fallback for unknown UPS vendors";
+        fallback.supported_vendors = {};
+        fallback.priority = 10;
+        register_fallback_protocol(fallback);
+
+        ESP_LOGD(FACTORY_TAG, "Protocol factory registries initialized with built-in protocols");
     }
 }
 

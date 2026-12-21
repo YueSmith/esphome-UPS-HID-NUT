@@ -104,6 +104,13 @@ esp_err_t Esp32UsbTransport::hid_get_report(uint8_t report_type, uint8_t report_
     // Use fixed buffer sizes like working implementation
     uint8_t buffer[64] = {0}; // Fixed size buffer
     size_t expected_len = std::min(*data_len, sizeof(buffer));
+
+    // HID GET_REPORT control requests should complete quickly. Clamp the
+    // timeout so an unresponsive report ID cannot stall the main loop past
+    // the task watchdog, and always wait longer than the HCD timeout so the
+    // completion callback runs before the transfer and semaphore are freed.
+    const uint32_t transfer_timeout = std::min<uint32_t>(timeout_ms, 3000);
+    const uint32_t wait_timeout = transfer_timeout + 1000;
     
     // Create USB control transfer for HID GET_REPORT
     const uint8_t bmRequestType = USB_BM_REQUEST_TYPE_DIR_IN | 
@@ -126,7 +133,7 @@ esp_err_t Esp32UsbTransport::hid_get_report(uint8_t report_type, uint8_t report_
     transfer->device_handle = device_.dev_hdl;
     transfer->bEndpointAddress = 0;
     transfer->num_bytes = transfer_size;
-    transfer->timeout_ms = timeout_ms;
+    transfer->timeout_ms = transfer_timeout;
     
     // Create setup packet
     usb_setup_packet_t *setup = (usb_setup_packet_t*)transfer->data_buffer;
@@ -160,7 +167,7 @@ esp_err_t Esp32UsbTransport::hid_get_report(uint8_t report_type, uint8_t report_
     
     ret = usb_host_transfer_submit_control(device_.client_hdl, transfer);
     if (ret == ESP_OK) {
-        if (xSemaphoreTake(done_sem, pdMS_TO_TICKS(timeout_ms)) == pdTRUE) {
+        if (xSemaphoreTake(done_sem, pdMS_TO_TICKS(wait_timeout)) == pdTRUE) {
             ret = ctx.result;
             if (ret == ESP_OK && ctx.actual_bytes > sizeof(usb_setup_packet_t)) {
                 size_t data_received = ctx.actual_bytes - sizeof(usb_setup_packet_t);
@@ -201,6 +208,9 @@ esp_err_t Esp32UsbTransport::hid_set_report(uint8_t report_type, uint8_t report_
 
     ESP_LOGD(ESP32_USB_TAG, "HID SET_REPORT: type=0x%02X, id=0x%02X, len=%zu", 
              report_type, report_id, data_len);
+
+    const uint32_t transfer_timeout = std::min<uint32_t>(timeout_ms, 3000);
+    const uint32_t wait_timeout = transfer_timeout + 1000;
     
     // Create USB control transfer for HID SET_REPORT
     const uint8_t bmRequestType = USB_BM_REQUEST_TYPE_DIR_OUT | 
@@ -223,7 +233,7 @@ esp_err_t Esp32UsbTransport::hid_set_report(uint8_t report_type, uint8_t report_
     transfer->device_handle = device_.dev_hdl;
     transfer->bEndpointAddress = 0;
     transfer->num_bytes = transfer_size;
-    transfer->timeout_ms = timeout_ms;
+    transfer->timeout_ms = transfer_timeout;
     
     // Create setup packet
     usb_setup_packet_t *setup = (usb_setup_packet_t*)transfer->data_buffer;
@@ -258,7 +268,7 @@ esp_err_t Esp32UsbTransport::hid_set_report(uint8_t report_type, uint8_t report_
     
     ret = usb_host_transfer_submit_control(device_.client_hdl, transfer);
     if (ret == ESP_OK) {
-        if (xSemaphoreTake(done_sem, pdMS_TO_TICKS(timeout_ms)) == pdTRUE) {
+        if (xSemaphoreTake(done_sem, pdMS_TO_TICKS(wait_timeout)) == pdTRUE) {
             ret = ctx.result;
             if (ret == ESP_OK) {
                 ESP_LOGD(ESP32_USB_TAG, "HID SET_REPORT success");

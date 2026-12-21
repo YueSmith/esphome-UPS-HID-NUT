@@ -40,16 +40,18 @@ static const uint8_t APC_REPORT_ID_PRESENT_STATUS = 0x16;  // PowerSummary.Prese
 static const uint8_t APC_REPORT_ID_INPUT_VOLTAGE = 0x31;   // UPS.Input.Voltage
 static const uint8_t APC_REPORT_ID_LOAD_PERCENT = 0x50;    // UPS.PowerConverter.PercentLoad  
 static const uint8_t APC_REPORT_ID_OUTPUT_VOLTAGE = 0x09;  // PowerSummary.Voltage (legacy)
-static const uint8_t APC_REPORT_ID_FREQUENCY = 0x0D;       // Frequency information
+static const uint8_t APC_REPORT_ID_FREQUENCY = 0x0D;       // Frequency information (legacy)
 
 // Extended configuration report IDs
-static const uint8_t APC_REPORT_ID_BATTERY_RUNTIME_LOW = 0x24; // Battery runtime low threshold
+static const uint8_t APC_REPORT_ID_RUNTIME = 0x0F;         // UPS.PowerSummary.RunTimeToEmpty (seconds, 16-bit)
+static const uint8_t APC_REPORT_ID_BATTERY_RUNTIME_LOW = 0x24; // Battery runtime low threshold (seconds)
 static const uint8_t APC_REPORT_ID_BATTERY_VOLTAGE_NOMINAL = 0x25; // Battery voltage nominal
 static const uint8_t APC_REPORT_ID_BATTERY_VOLTAGE = 0x26;  // Battery voltage actual
 static const uint8_t APC_REPORT_ID_INPUT_VOLTAGE_NOMINAL = 0x30; // Input voltage nominal  
 static const uint8_t APC_REPORT_ID_DELAY_REBOOT = 0x40;    // Delay before reboot
-static const uint8_t APC_REPORT_ID_DELAY_SHUTDOWN = 0x41;  // Delay before shutdown
-static const uint8_t APC_REPORT_ID_TEST_RESULT = 0x52;     // Test result status
+static const uint8_t APC_REPORT_ID_DELAY_SHUTDOWN = 0x15;  // UPS.PowerSummary.DelayBeforeShutdown
+static const uint8_t APC_REPORT_ID_TEST_RESULT = 0x21;     // UPS.Battery.Test (test result/control)
+static const uint8_t APC_REPORT_ID_ACTIVE_POWER = 0x52;    // UPS.PowerConverter.ConfigActivePower
 static const uint8_t APC_REPORT_ID_AUDIBLE_BEEPER = 0x78;  // Alternative beeper control
 
 // Additional report IDs found in code
@@ -57,12 +59,12 @@ static const uint8_t APC_REPORT_ID_AUDIBLE_BEEPER = 0x78;  // Alternative beeper
 static const uint8_t APC_REPORT_ID_MFR_DATE_UPS = 0x07;    // UPS manufacture date
 static const uint8_t APC_REPORT_ID_MFR_DATE_BATTERY = 0x20; // Battery manufacture date  
 // Note: Battery chemistry report ID moved to shared constant battery_chemistry::REPORT_ID
-static const uint8_t APC_REPORT_ID_CHARGE_WARNING = 0x0F;  // Battery charge warning threshold
+static const uint8_t APC_REPORT_ID_CHARGE_WARNING = 0x0F;  // Legacy warning threshold (0x0F is runtime on newer models)
 static const uint8_t APC_REPORT_ID_CHARGE_LOW = 0x11;      // Battery charge low threshold
 static const uint8_t APC_REPORT_ID_INPUT_TRANSFER_LOW = 0x32;  // Input low voltage transfer point
 static const uint8_t APC_REPORT_ID_INPUT_TRANSFER_HIGH = 0x33; // Input high voltage transfer point
-static const uint8_t APC_REPORT_ID_PANEL_TEST = 0x79;      // Panel/UPS test control
-static const uint8_t APC_REPORT_ID_BATTERY_TEST = 0x52;    // Battery test control (same as test result)
+static const uint8_t APC_REPORT_ID_PANEL_TEST = 0x79;      // Panel/UPS test control (legacy)
+static const uint8_t APC_REPORT_ID_BATTERY_TEST = 0x21;    // Battery test control/result
 
 // Status bit masks
 static const uint8_t APC_STATUS_AC_PRESENT = 0x01;        // Bit 0: AC present
@@ -72,16 +74,16 @@ static const uint8_t APC_STATUS_GOOD = 0x20;              // Bit 5: Battery good
 static const uint8_t APC_STATUS_INTERNAL_FAILURE = 0x40;  // Bit 6: Internal failure
 static const uint8_t APC_STATUS_NEED_REPLACEMENT = 0x80;  // Bit 7: Need replacement
 
-// Present status bit masks  
-static const uint8_t APC_PRESENT_CHARGING = 0x01;         // Bit 0: Charging
-static const uint8_t APC_PRESENT_DISCHARGING = 0x02;      // Bit 1: Discharging
-static const uint8_t APC_PRESENT_AC_PRESENT = 0x04;       // Bit 2: AC present
-static const uint8_t APC_PRESENT_BATTERY_PRESENT = 0x08;  // Bit 3: Battery present
-static const uint8_t APC_PRESENT_BELOW_CAPACITY = 0x10;   // Bit 4: Below capacity
-static const uint8_t APC_PRESENT_SHUTDOWN_IMMINENT = 0x20; // Bit 5: Shutdown imminent
-static const uint8_t APC_PRESENT_TIME_LIMIT_EXPIRED = 0x40; // Bit 6: Time limit expired
-static const uint8_t APC_PRESENT_NEED_REPLACEMENT = 0x80;   // Bit 7: Need replacement
-static const uint8_t APC_PRESENT_OVERLOAD = 0x01;          // Bit 0 of second byte: Overload
+// Present status bit masks (from the HID report descriptor of the device)
+static const uint8_t APC_PRESENT_CHARGING = 0x01;         // Bit 0: BatterySystem.Charging
+static const uint8_t APC_PRESENT_DISCHARGING = 0x02;      // Bit 1: BatterySystem.Discharging
+static const uint8_t APC_PRESENT_AC_PRESENT = 0x04;       // Bit 2: BatterySystem.ACPresent (vendor 0xD0)
+static const uint8_t APC_PRESENT_BATTERY_PRESENT = 0x08;  // Bit 3: BatterySystem.BatteryPresent (vendor 0xD1)
+static const uint8_t APC_PRESENT_SHUTDOWN_IMMINENT = 0x10; // Bit 4: PowerDevice.ShutdownImminent
+static const uint8_t APC_PRESENT_TIME_LIMIT_EXPIRED = 0x20; // Bit 5: RemainingTimeLimitExpired (0x43)
+static const uint8_t APC_PRESENT_NEED_REPLACEMENT = 0x40;   // Bit 6: NeedReplacement (0x4B)
+static const uint8_t APC_PRESENT_OVERLOAD = 0x80;          // Bit 7: PowerDevice.Overload
+static const uint8_t APC_PRESENT_VOLTAGE_NOT_REGULATED = 0x01; // Bit 0 of second byte: BatterySystem.VoltageNotRegulated (0xDB)
 
 // APC-specific date conversion (hex-as-decimal format)
 static std::string convert_apc_date(uint32_t apc_date) {
@@ -237,10 +239,10 @@ bool ApcHidProtocol::read_data(UpsData &data) {
   if (success) {
     ESP_LOGD(APC_HID_TAG, "APC HID data read successful, now reading device info...");
     
-    // Read manufacturer from USB Manufacturer string descriptor (index 3)
-    // NUT shows: UPS.PowerSummary.iManufacturer, Value: 3 → Manufacturer: "APC"
+    // USB string descriptors use the standard indices:
+    // 1 = Manufacturer, 2 = Product, 3 = SerialNumber.
     std::string manufacturer_string;
-    esp_err_t mfr_ret = parent_->usb_get_string_descriptor(3, manufacturer_string);
+    esp_err_t mfr_ret = parent_->usb_get_string_descriptor(1, manufacturer_string);
     
     if (mfr_ret == ESP_OK && !manufacturer_string.empty()) {
       data.device.manufacturer = manufacturer_string;
@@ -250,16 +252,25 @@ bool ApcHidProtocol::read_data(UpsData &data) {
       ESP_LOGW(APC_HID_TAG, "Failed to read USB Manufacturer descriptor: %s, leaving unset", esp_err_to_name(mfr_ret));
     }
     
-    // Read model from USB Product string descriptor (index 1)
-    // NUT shows: Product: "Back-UPS ES 700G" but need to parse out firmware info
+    // Read model from USB Product string descriptor (index 2)
     std::string product_string;
-    esp_err_t prod_ret = parent_->usb_get_string_descriptor(1, product_string);
+    esp_err_t prod_ret = parent_->usb_get_string_descriptor(2, product_string);
     
     if (prod_ret == ESP_OK && !product_string.empty()) {
-      // Parse out just the model name, removing firmware info like "FW:841.H1 .D USB FW:H1"
+      // Parse out just the model name, removing firmware info like "FW:294803G -292804G"
       std::string model_name = product_string;
       size_t fw_pos = model_name.find(" FW:");
       if (fw_pos != std::string::npos) {
+        std::string fw_text = model_name.substr(fw_pos + 4);
+        while (!fw_text.empty() && fw_text.front() == ' ') {
+          fw_text.erase(fw_text.begin());
+        }
+        while (!fw_text.empty() && fw_text.back() == ' ') {
+          fw_text.pop_back();
+        }
+        if (!fw_text.empty()) {
+          data.device.firmware_version = fw_text;
+        }
         model_name = model_name.substr(0, fw_pos);
       }
       data.device.model = model_name;
@@ -270,6 +281,11 @@ bool ApcHidProtocol::read_data(UpsData &data) {
     } else {
       data.device.model.clear();  // Set to unset state instead of hardcoded fallback
       ESP_LOGW(APC_HID_TAG, "Failed to read USB Product descriptor: %s, leaving model unset", esp_err_to_name(prod_ret));
+    }
+
+    std::string serial_string;
+    if (parent_->usb_get_string_descriptor(3, serial_string) == ESP_OK && !serial_string.empty()) {
+      data.device.serial_number = serial_string;
     }
     
     // Read additional device information (serial, firmware, etc.)
@@ -312,32 +328,32 @@ bool ApcHidProtocol::read_hid_report(uint8_t report_id, HidReport &report) {
   size_t buffer_len = sizeof(buffer);
   esp_err_t ret;
   
-  // CRITICAL FIX: Try Input Report first (HID_REPORT_TYPE_INPUT) - this is what NUT uses for real-time data
-  // Based on NUT logs showing PowerSummary fields work with Input Reports
-  ESP_LOGV(APC_HID_TAG, "Trying Input report 0x%02X...", report_id);
-  ret = parent_->hid_get_report(HID_REPORT_TYPE_INPUT, report_id, buffer, &buffer_len, parent_->get_protocol_timeout());
-  if (ret == ESP_OK && buffer_len > 0) {
-    report.report_id = report_id;
-    report.data.assign(buffer, buffer + buffer_len);
-    ESP_LOGD(APC_HID_TAG, "HID Input report 0x%02X: received %zu bytes", report_id, buffer_len);
-    log_raw_data(buffer, buffer_len);
-    return true;
-  }
-  
-  // Check connection again before trying Feature report
-  if (!parent_->is_device_connected()) {
-    ESP_LOGV(APC_HID_TAG, "Device disconnected during HID communication for report 0x%02X", report_id);
-    return false;
-  }
-  
-  // Fall back to Feature Report (HID_REPORT_TYPE_FEATURE) for static/config data
-  buffer_len = sizeof(buffer); // Reset buffer length
+  // Prefer Feature GET_REPORT. Most APC descriptors mirror live values in
+  // feature reports, and some devices stall on GET_REPORT(Input), which would
+  // otherwise block the main loop until the watchdog trips.
   ESP_LOGV(APC_HID_TAG, "Trying Feature report 0x%02X...", report_id);
   ret = parent_->hid_get_report(HID_REPORT_TYPE_FEATURE, report_id, buffer, &buffer_len, parent_->get_protocol_timeout());
   if (ret == ESP_OK && buffer_len > 0) {
     report.report_id = report_id;
     report.data.assign(buffer, buffer + buffer_len);
     ESP_LOGD(APC_HID_TAG, "HID Feature report 0x%02X: received %zu bytes", report_id, buffer_len);
+    log_raw_data(buffer, buffer_len);
+    return true;
+  }
+
+  if (!parent_->is_device_connected()) {
+    ESP_LOGV(APC_HID_TAG, "Device disconnected during HID communication for report 0x%02X", report_id);
+    return false;
+  }
+
+  // Fall back to Input Report (HID_REPORT_TYPE_INPUT)
+  buffer_len = sizeof(buffer);
+  ESP_LOGV(APC_HID_TAG, "Trying Input report 0x%02X...", report_id);
+  ret = parent_->hid_get_report(HID_REPORT_TYPE_INPUT, report_id, buffer, &buffer_len, parent_->get_protocol_timeout());
+  if (ret == ESP_OK && buffer_len > 0) {
+    report.report_id = report_id;
+    report.data.assign(buffer, buffer + buffer_len);
+    ESP_LOGD(APC_HID_TAG, "HID Input report 0x%02X: received %zu bytes", report_id, buffer_len);
     log_raw_data(buffer, buffer_len);
     return true;
   }
@@ -491,25 +507,35 @@ void ApcReportParser::parse_present_status_report(const HidReport &report, UpsDa
   uint8_t packed_status = report.data[1];
   ESP_LOGD(APC_HID_TAG, "PresentStatus packed data: 0x%02X", packed_status);
   
-  // Extract individual status bits based on NUT field offsets
-  // NUT shows these are 1-bit fields at specific offsets within the report
-  bool charging = (packed_status & APC_PRESENT_CHARGING) != 0;        // Offset 0, Size 1
-  bool discharging = (packed_status & APC_PRESENT_DISCHARGING) != 0;     // Offset 1, Size 1
-  bool ac_present = (packed_status & APC_PRESENT_AC_PRESENT) != 0;      // Offset 2, Size 1  
-  bool battery_present = (packed_status & APC_PRESENT_BATTERY_PRESENT) != 0; // Offset 3, Size 1
-  bool below_capacity = (packed_status & APC_PRESENT_BELOW_CAPACITY) != 0;  // Offset 4, Size 1
-  bool shutdown_imminent = (packed_status & APC_PRESENT_SHUTDOWN_IMMINENT) != 0; // Offset 5, Size 1
-  bool time_limit_expired = (packed_status & APC_PRESENT_TIME_LIMIT_EXPIRED) != 0; // Offset 6, Size 1
-  bool need_replacement = (packed_status & APC_PRESENT_NEED_REPLACEMENT) != 0;   // Offset 7, Size 1
-  
-  // Check for Overload at Offset 8 (second byte if available)
-  bool overload = false;
+  // Extract individual status bits according to the actual HID descriptor:
+  // bit0 Charging, bit1 Discharging, bit2 ACPresent, bit3 BatteryPresent,
+  // bit4 ShutdownImminent, bit5 RemainingTimeLimitExpired,
+  // bit6 NeedReplacement, bit7 Overload.
+  bool charging = (packed_status & APC_PRESENT_CHARGING) != 0;
+  bool discharging = (packed_status & APC_PRESENT_DISCHARGING) != 0;
+  bool ac_present = (packed_status & APC_PRESENT_AC_PRESENT) != 0;
+  bool battery_present = (packed_status & APC_PRESENT_BATTERY_PRESENT) != 0;
+  bool shutdown_imminent = (packed_status & APC_PRESENT_SHUTDOWN_IMMINENT) != 0;
+  bool time_limit_expired = (packed_status & APC_PRESENT_TIME_LIMIT_EXPIRED) != 0;
+  bool need_replacement = (packed_status & APC_PRESENT_NEED_REPLACEMENT) != 0;
+  bool overload = (packed_status & APC_PRESENT_OVERLOAD) != 0;
+
+  bool voltage_not_regulated = false;
   if (report.data.size() >= 3) {
     uint8_t second_byte = report.data[2];
-    overload = (second_byte & APC_PRESENT_OVERLOAD) != 0;  // Offset 8 = bit 0 of second byte
-    ESP_LOGD(APC_HID_TAG, "Second status byte: 0x%02X, Overload: %d", second_byte, overload);
+    voltage_not_regulated = (second_byte & APC_PRESENT_VOLTAGE_NOT_REGULATED) != 0;
+    ESP_LOGD(APC_HID_TAG, "Second status byte: 0x%02X, VoltageNotRegulated: %d", second_byte,
+             voltage_not_regulated);
   }
-  
+
+  // Store explicit flags so shared component getters do not rely on heuristics.
+  data.power.ac_present = ac_present ? 1 : 0;
+  data.power.overload = overload ? 1 : 0;
+  data.battery.charging = charging ? 1 : 0;
+  data.battery.discharging = discharging ? 1 : 0;
+  data.battery.shutdown_imminent = shutdown_imminent ? 1 : 0;
+  data.battery.need_replacement = need_replacement ? 1 : 0;
+
   // Update power status based on AC presence and discharging
   if (ac_present && !discharging) {
     // Note: Can't access parent_->get_fallback_nominal_voltage() in static method
@@ -530,11 +556,11 @@ void ApcReportParser::parse_present_status_report(const HidReport &report, UpsDa
   }
   
   // Handle battery issues
-  if (below_capacity || shutdown_imminent) {
-    data.battery.charge_low = battery::LOW_THRESHOLD_PERCENT;  // Indicate low battery threshold
-    if (shutdown_imminent) {
-      data.battery.status += battery_status::SHUTDOWN_IMMINENT_SUFFIX;
-    }
+  if (shutdown_imminent) {
+    data.battery.status += battery_status::SHUTDOWN_IMMINENT_SUFFIX;
+  }
+  if (time_limit_expired) {
+    data.battery.status += battery_status::TIME_LIMIT_EXPIRED_SUFFIX;
   }
   
   if (need_replacement) {
@@ -549,8 +575,8 @@ void ApcReportParser::parse_present_status_report(const HidReport &report, UpsDa
     data.power.status += " - Overload";
   }
   
-  ESP_LOGI(APC_HID_TAG, "PresentStatus: 0x%02X AC:%d Discharge:%d Charge:%d Battery:%d → Power:\"%s\" Battery:\"%s\"", 
-           packed_status, ac_present, discharging, charging, battery_present, 
+  ESP_LOGI(APC_HID_TAG, "PresentStatus: 0x%02X AC:%d Discharge:%d Charge:%d Battery:%d Overload:%d → Power:\"%s\" Battery:\"%s\"",
+           packed_status, ac_present, discharging, charging, battery_present, overload,
            data.power.status.c_str(), data.battery.status.c_str());
 }
 
@@ -651,7 +677,8 @@ void ApcReportParser::parse_battery_report(const HidReport &report, UpsData &dat
     if (runtime_raw > 0 && runtime_raw < 65535) { // Sanity check
       // Convert seconds to minutes to match ESPHome sensor expectations
       data.battery.runtime_minutes = static_cast<float>(runtime_raw) / 60.0f;
-      ESP_LOGI(APC_HID_TAG, "Runtime: %d seconds (%.1f minutes)", runtime_raw, data.battery.runtime_minutes);
+      ESP_LOGI(APC_HID_TAG, "Runtime: %u seconds (%.1f minutes)", static_cast<unsigned>(runtime_raw),
+               data.battery.runtime_minutes);
     } else {
       // Set estimate based on battery level if raw value seems invalid
       data.battery.runtime_minutes = data.battery.level * 0.5f; 
@@ -911,10 +938,12 @@ void ApcHidProtocol::read_device_information(UpsData &data) {
     parse_serial_number_report(serial_report, data);
   }
   
-  // Try reading firmware version
-  HidReport firmware_report;
-  if (read_hid_report(APC_REPORT_ID_FIRMWARE, firmware_report)) {
-    parse_firmware_version_report(firmware_report, data);
+  // Try reading firmware version only if not already parsed from the product string
+  if (data.device.firmware_version.empty()) {
+    HidReport firmware_report;
+    if (read_hid_report(APC_REPORT_ID_FIRMWARE, firmware_report)) {
+      parse_firmware_version_report(firmware_report, data);
+    }
   }
   
   // Try reading beeper status
@@ -1010,12 +1039,10 @@ void ApcHidProtocol::parse_firmware_version_report(const HidReport &report, UpsD
     ESP_LOGD(APC_HID_TAG, "Skipping manufacturer string descriptor index 3 for firmware");
   }
   
-  // FALLBACK 1 (PRIORITY): Parse firmware from the USB Product string descriptor (index 1)
-  // This is the most reliable method for APC devices based on the log
-  // Log shows: USB string descriptor 1: "Back-UPS ES 700G FW:871.O4 .I USB FW:O4"
-  ESP_LOGD(APC_HID_TAG, "Trying to read firmware from USB Product string descriptor (index 1)");
+  // FALLBACK 1 (PRIORITY): Parse firmware from the USB Product string descriptor (index 2)
+  ESP_LOGD(APC_HID_TAG, "Trying to read firmware from USB Product string descriptor (index 2)");
   std::string product_with_firmware;
-  esp_err_t product_ret = parent_->usb_get_string_descriptor(1, product_with_firmware);
+  esp_err_t product_ret = parent_->usb_get_string_descriptor(2, product_with_firmware);
   
   if (product_ret == ESP_OK && !product_with_firmware.empty() && 
       product_with_firmware.find("FW:") != std::string::npos) {
@@ -1166,6 +1193,7 @@ void ApcHidProtocol::parse_beeper_status_report(const HidReport &report, UpsData
       }
       break;
   }
+  data.config.parse_beeper_status(data.config.beeper_status);
 }
 
 void ApcHidProtocol::parse_input_sensitivity_report(const HidReport &report, UpsData &data) {
@@ -1298,15 +1326,33 @@ void ApcHidProtocol::read_missing_dynamic_values(UpsData &data) {
     parse_ups_delay_reboot_report(ups_delay_reboot_report, data);
   }
   
-  // 7. Battery charge thresholds (Reports APC_REPORT_ID_CHARGE_WARNING, APC_REPORT_ID_CHARGE_LOW)
-  HidReport battery_charge_warning_report;
-  if (read_hid_report(APC_REPORT_ID_CHARGE_WARNING, battery_charge_warning_report)) {
-    parse_battery_charge_threshold_report(battery_charge_warning_report, data, false); // warning
-  }
-  
+  // 7. Battery charge low threshold (Report 0x11: RemainingCapacityLimit)
   HidReport battery_charge_low_report;
   if (read_hid_report(APC_REPORT_ID_CHARGE_LOW, battery_charge_low_report)) {
     parse_battery_charge_threshold_report(battery_charge_low_report, data, true); // low
+  }
+
+  // 7b. Battery runtime (Report 0x0F: RunTimeToEmpty, seconds)
+  HidReport runtime_report;
+  if (read_hid_report(APC_REPORT_ID_RUNTIME, runtime_report) && runtime_report.data.size() >= 3) {
+    uint16_t runtime_seconds = static_cast<uint16_t>(runtime_report.data[1]) |
+                               (static_cast<uint16_t>(runtime_report.data[2]) << 8);
+    if (runtime_seconds > 0 && runtime_seconds != 0xFFFF) {
+      data.battery.runtime_minutes = static_cast<float>(runtime_seconds) / 60.0f;
+      ESP_LOGI(APC_HID_TAG, "APC Battery runtime: %u seconds (%.1f minutes)", runtime_seconds,
+               data.battery.runtime_minutes);
+    }
+  }
+
+  // 7c. Active power / nominal real power (Report 0x52: ConfigActivePower)
+  HidReport active_power_report;
+  if (read_hid_report(APC_REPORT_ID_ACTIVE_POWER, active_power_report) && active_power_report.data.size() >= 3) {
+    uint16_t active_power = static_cast<uint16_t>(active_power_report.data[1]) |
+                            (static_cast<uint16_t>(active_power_report.data[2]) << 8);
+    if (active_power > 0) {
+      data.power.realpower_nominal = static_cast<float>(active_power);
+      ESP_LOGI(APC_HID_TAG, "APC ActivePower (realpower.nominal): %u W", active_power);
+    }
   }
   
   // 8. Battery chemistry/type (shared report ID)
@@ -1315,17 +1361,11 @@ void ApcHidProtocol::read_missing_dynamic_values(UpsData &data) {
     parse_battery_chemistry_report(battery_chemistry_report, data);
   }
   
-  // Set timer values based on delay settings (negative indicates no active countdown)
-  // NUT shows these as derived from delay values when no countdown is active
-  data.test.timer_shutdown = -static_cast<int16_t>(data.config.delay_shutdown);
-  data.test.timer_start = -static_cast<int16_t>(data.config.delay_start);
-  // timer_reboot is set in parse_ups_delay_reboot_report() if available
-  
   // ups.firmware.aux needs to be extracted from firmware string
   // This will be handled in the existing firmware parsing logic
   
-  // Set battery status based on current battery level and charging state
-  if (!std::isnan(data.battery.level)) {
+  // Set battery status from level only if the status report did not provide one
+  if (data.battery.status.empty() && !std::isnan(data.battery.level)) {
     if (data.battery.level >= 90) {
       data.battery.status = battery_status::FULL;
     } else if (data.battery.level >= 20) {
@@ -1444,12 +1484,12 @@ void ApcHidProtocol::parse_battery_runtime_low_report(const HidReport &report, U
   }
   
   // NUT debug: ReportID: APC_REPORT_ID_BATTERY_RUNTIME_LOW, Value: 120 (UPS.Battery.RemainingTimeLimit)
-  // Data format: [ID, time_low, time_high] - 16-bit little endian
+  // Data format: [ID, time_low, time_high] - 16-bit little endian, in seconds
   uint16_t time_raw = report.data[1] | (report.data[2] << 8);
-  data.battery.runtime_low = static_cast<float>(time_raw);
+  data.battery.runtime_low = static_cast<float>(time_raw) / 60.0f;
   
-  ESP_LOGI(APC_HID_TAG, "APC Battery runtime low threshold: %.0f minutes (raw: 0x%02X%02X = %d)", 
-           data.battery.runtime_low, report.data[2], report.data[1], time_raw);
+  ESP_LOGI(APC_HID_TAG, "APC Battery runtime low threshold: %.1f minutes (%u seconds)",
+           data.battery.runtime_low, time_raw);
 }
 
 void ApcHidProtocol::parse_manufacture_date_report(const HidReport &report, UpsData &data, bool is_battery) {
@@ -1488,14 +1528,15 @@ void ApcHidProtocol::parse_ups_delay_shutdown_report(const HidReport &report, Up
   // Data format: [ID, delay_low, delay_high] - 16-bit signed little endian
   int16_t delay_raw = static_cast<int16_t>(report.data[1] | (report.data[2] << 8));
   
-  if (delay_raw == -1) {
-    // NUT shows 20 seconds for this APC model when HID shows -1
-    // This is likely a model-specific default value
-    data.config.delay_shutdown = 20;  // Use NUT's processed value
+  if (delay_raw < 0) {
+    // NUT shows 20 seconds for this APC model when HID shows -1 (no active countdown)
+    data.config.delay_shutdown = 20;
+    data.test.timer_shutdown = -1;
     ESP_LOGI(APC_HID_TAG, "APC UPS delay shutdown: %d seconds (processed from HID value %d)", 
              data.config.delay_shutdown, delay_raw);
   } else {
     data.config.delay_shutdown = delay_raw;
+    data.test.timer_shutdown = delay_raw;
     ESP_LOGI(APC_HID_TAG, "APC UPS delay shutdown: %d seconds (raw: %d)", 
              data.config.delay_shutdown, delay_raw);
   }
@@ -1911,10 +1952,9 @@ void ApcHidProtocol::read_frequency_data(UpsData &data) {
   // Based on NUT reference, frequency is typically in input/output measurement reports
   
   // Report IDs commonly used for frequency measurements:
+  // Note: report 0x0D is DesignCapacity on newer APC models (not frequency).
   const std::vector<uint8_t> frequency_report_ids = {
-    APC_REPORT_ID_FREQUENCY,     // APC-specific config report (apparent power and frequency) - PRIORITY
     HID_USAGE_POW_FREQUENCY,     // Standard HID frequency usage
-    HID_USAGE_POW_VOLTAGE,       // Input measurements (may include frequency)  
     HID_USAGE_POW_CURRENT,       // Output measurements (may include frequency)
     HID_USAGE_POW_OUTPUT,        // Output collection (might contain frequency)
     HID_USAGE_POW_INPUT,         // Input collection (might contain frequency)
@@ -2335,6 +2375,3 @@ std::unique_ptr<UpsProtocolBase> create_apc_protocol(UpsHidComponent* parent) {
 
 } // namespace ups_hid
 } // namespace esphome
-
-// Register APC protocol for vendor ID 0x051D
-REGISTER_UPS_PROTOCOL_FOR_VENDOR(0x051D, apc_hid_protocol, esphome::ups_hid::create_apc_protocol, "APC HID Protocol", "APC Back-UPS and Smart-UPS HID protocol implementation with comprehensive sensor support", 100);

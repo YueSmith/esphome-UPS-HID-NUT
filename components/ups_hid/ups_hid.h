@@ -196,6 +196,14 @@ namespace esphome
       bool detect_protocol();
       bool read_ups_data();
       void update_sensors();
+
+      // Status helpers (caller must hold data_mutex_)
+      bool is_online_unlocked_() const;
+      bool is_on_battery_unlocked_() const;
+      bool is_low_battery_unlocked_() const;
+      bool is_charging_unlocked_() const;
+      bool has_fault_unlocked_() const;
+      bool is_overloaded_unlocked_() const;
       
       // Timer polling methods
       void check_and_update_timers();
