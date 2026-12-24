@@ -44,6 +44,8 @@ public:
     
     esp_err_t get_string_descriptor(uint8_t string_index, 
                                   std::string& result) override;
+
+    esp_err_t fetch_report_descriptor() override;
     
     std::string get_last_error() const override;
 

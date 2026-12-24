@@ -288,6 +288,76 @@ esp_err_t Esp32UsbTransport::hid_set_report(uint8_t report_type, uint8_t report_
     return ret;
 }
 
+esp_err_t Esp32UsbTransport::fetch_report_descriptor() {
+    if (!device_.dev_hdl) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    const size_t max_len = 512;
+    usb_transfer_t *transfer = nullptr;
+    esp_err_t ret = usb_host_transfer_alloc(sizeof(usb_setup_packet_t) + max_len, 0, &transfer);
+    if (ret != ESP_OK) {
+        return ret;
+    }
+
+    const uint16_t wValue = (0x22 << 8) | 0;  // HID Report descriptor
+    const size_t transfer_size = sizeof(usb_setup_packet_t) + max_len;
+    transfer->device_handle = device_.dev_hdl;
+    transfer->bEndpointAddress = 0;
+    transfer->num_bytes = transfer_size;
+    transfer->timeout_ms = 1000;
+
+    usb_setup_packet_t *setup = (usb_setup_packet_t *) transfer->data_buffer;
+    setup->bmRequestType = USB_BM_REQUEST_TYPE_DIR_IN | USB_BM_REQUEST_TYPE_TYPE_STANDARD |
+                           USB_BM_REQUEST_TYPE_RECIP_INTERFACE;
+    setup->bRequest = USB_B_REQUEST_GET_DESCRIPTOR;
+    setup->wValue = wValue;
+    setup->wIndex = device_.interface_num;
+    setup->wLength = max_len;
+
+    SemaphoreHandle_t done_sem = xSemaphoreCreateBinary();
+    if (!done_sem) {
+        usb_host_transfer_free(transfer);
+        return ESP_ERR_NO_MEM;
+    }
+    struct {
+        SemaphoreHandle_t sem;
+        esp_err_t result;
+        size_t actual;
+    } ctx = {done_sem, ESP_ERR_TIMEOUT, 0};
+    transfer->context = &ctx;
+    transfer->callback = [](usb_transfer_t *t) {
+        auto *c = static_cast<decltype(ctx) *>(t->context);
+        c->result = (t->status == USB_TRANSFER_STATUS_COMPLETED) ? ESP_OK : ESP_FAIL;
+        c->actual = t->actual_num_bytes;
+        xSemaphoreGive(c->sem);
+    };
+
+    ret = usb_host_transfer_submit_control(device_.client_hdl, transfer);
+    if (ret == ESP_OK) {
+        if (xSemaphoreTake(done_sem, pdMS_TO_TICKS(2000)) == pdTRUE) {
+            ret = ctx.result;
+            if (ret == ESP_OK) {
+                size_t n = ctx.actual > sizeof(usb_setup_packet_t)
+                               ? ctx.actual - sizeof(usb_setup_packet_t)
+                               : 0;
+                ESP_LOGI(ESP32_USB_TAG, "HID report descriptor fetched (%zu bytes)", n);
+            } else {
+                ESP_LOGW(ESP32_USB_TAG, "HID report descriptor fetch failed");
+            }
+        } else {
+            ESP_LOGW(ESP32_USB_TAG, "HID report descriptor fetch timeout");
+            ret = ESP_ERR_TIMEOUT;
+        }
+    } else {
+        ESP_LOGW(ESP32_USB_TAG, "Failed to submit report descriptor request: %s", esp_err_to_name(ret));
+    }
+
+    vSemaphoreDelete(done_sem);
+    usb_host_transfer_free(transfer);
+    return ret;
+}
+
 esp_err_t Esp32UsbTransport::get_string_descriptor(uint8_t string_index, 
                                                  std::string& result) {
     result.clear();

@@ -41,6 +41,9 @@ public:
     // String descriptors
     virtual esp_err_t get_string_descriptor(uint8_t string_index, 
                                           std::string& result) = 0;
+
+    // HID report descriptor fetch (some devices wait for this before refreshing HID data)
+    virtual esp_err_t fetch_report_descriptor() { return ESP_OK; }
     
     // Error information
     virtual std::string get_last_error() const = 0;

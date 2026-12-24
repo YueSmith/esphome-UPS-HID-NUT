@@ -38,9 +38,30 @@ void UpsHidComponent::update() {
   if (!transport_ || !transport_->is_connected()) {
     // Device not connected yet - normal during startup or after disconnection
     ESP_LOGD(TAG, log_messages::WAITING_FOR_DEVICE);
+    report_descriptor_requested_ = false;
+    report_descriptor_failures_ = 0;
     return;
   }
-  
+
+  // A HID host normally reads the report descriptor during enumeration.
+  // Some UPS firmwares (notably Phoenixtec/Liebert 06da:ffff) only enable
+  // live HID report updates after the host has requested the report
+  // descriptor, otherwise GET_REPORT keeps returning the enumeration-time
+  // snapshot until the USB device is re-enumerated.
+  if (!report_descriptor_requested_) {
+    esp_err_t desc_ret = transport_->fetch_report_descriptor();
+    if (desc_ret == ESP_OK) {
+      report_descriptor_requested_ = true;
+    } else {
+      report_descriptor_failures_++;
+      ESP_LOGW(TAG, "Failed to fetch HID report descriptor (%u/3): %s",
+               static_cast<unsigned>(report_descriptor_failures_), esp_err_to_name(desc_ret));
+      if (report_descriptor_failures_ >= 3) {
+        report_descriptor_requested_ = true;
+      }
+    }
+  }
+
   // Check if protocol detection is needed
   if (!active_protocol_) {
     ESP_LOGI(TAG, log_messages::ATTEMPTING_DETECTION);

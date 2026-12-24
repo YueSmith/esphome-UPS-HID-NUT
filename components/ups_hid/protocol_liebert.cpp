@@ -12,11 +12,33 @@ namespace ups_hid {
 
 static const char *const LIEBERT_TAG = "ups_hid.liebert";
 
+// Total HID report size including the Report ID byte, from the device's
+// report descriptor. The UPS firmware expects GET_REPORT to ask for exactly
+// the declared report length.
+static size_t liebert_report_size(uint8_t report_id) {
+  switch (report_id) {
+    case 0x01: return 8;  // status (7 x uint8 flags)
+    case 0x06: return 4;  // battery (charge uint8 + runtime uint16)
+    case 0x07: return 4;  // load uint8 + battery voltage uint16
+    case 0x09: return 5;  // delay before shutdown (uint32)
+    case 0x0A: return 5;  // delay before startup (uint32)
+    case 0x0B: return 5;  // capacity info (4 x uint8)
+    case 0x10: return 6;  // device info string indices (5 x uint8)
+    case 0x13: return 2;  // audible alarm control
+    case 0x24: return 2;  // battery test
+    case 0x31: return 3;  // input voltage (uint16)
+    case 0x42: return 5;  // output frequency + output voltage (2 x uint16)
+    case 0x72: return 2;  // nominal output voltage (uint8)
+    case 0x74: return 3;  // nominal apparent power (uint16)
+    default: return limits::MAX_HID_REPORT_SIZE;
+  }
+}
+
 bool LiebertHidProtocol::read_feature_report(uint8_t report_id, uint8_t *buffer, size_t &buffer_len) {
   if (!parent_->is_connected()) {
     return false;
   }
-  buffer_len = limits::MAX_HID_REPORT_SIZE;
+  buffer_len = liebert_report_size(report_id);
   memset(buffer, 0, buffer_len);
   esp_err_t ret = parent_->hid_get_report(HID_REPORT_TYPE_FEATURE, report_id, buffer, &buffer_len,
                                           parent_->get_protocol_timeout());
@@ -30,7 +52,7 @@ bool LiebertHidProtocol::read_report(uint8_t report_id, uint8_t *buffer, size_t 
   if (!parent_->is_connected()) {
     return false;
   }
-  buffer_len = limits::MAX_HID_REPORT_SIZE;
+  buffer_len = liebert_report_size(report_id);
   memset(buffer, 0, buffer_len);
   esp_err_t ret = parent_->hid_get_report(HID_REPORT_TYPE_INPUT, report_id, buffer, &buffer_len,
                                           parent_->get_protocol_timeout());
@@ -87,37 +109,47 @@ bool LiebertHidProtocol::read_string_indexed(uint8_t index, std::string &result)
 }
 
 void LiebertHidProtocol::read_device_strings(UpsData &data) {
-  uint8_t chem_idx = 1;
-  uint8_t mfr_idx = 1;
-  uint8_t product_idx = 2;
-  uint8_t serial_idx = 4;
+  if (!device_strings_loaded_) {
+    uint8_t chem_idx = 1;
+    uint8_t mfr_idx = 1;
+    uint8_t product_idx = 2;
+    uint8_t serial_idx = 4;
 
-  uint8_t info[limits::MAX_HID_REPORT_SIZE];
-  size_t len = sizeof(info);
-  if (read_feature_report(REPORT_ID_DEVICE_INFO, info, len) && len >= 6) {
-    chem_idx = info[1];
-    if (info[2] != 0) mfr_idx = info[2];
-    if (info[4] != 0) product_idx = info[4];
-    if (info[5] != 0) serial_idx = info[5];
+    uint8_t info[limits::MAX_HID_REPORT_SIZE];
+    size_t len = sizeof(info);
+    if (read_feature_report(REPORT_ID_DEVICE_INFO, info, len) && len >= 6) {
+      chem_idx = info[1];
+      if (info[2] != 0) mfr_idx = info[2];
+      if (info[4] != 0) product_idx = info[4];
+      if (info[5] != 0) serial_idx = info[5];
+    }
+
+    std::string value;
+    if (read_string_indexed(mfr_idx, value)) {
+      cached_manufacturer_ = value;
+    }
+    if (read_string_indexed(product_idx, value)) {
+      cached_model_ = value;
+    } else if (product_idx != 2 && read_string_indexed(2, value)) {
+      cached_model_ = value;
+    }
+    if (read_string_indexed(serial_idx, value)) {
+      cached_serial_ = value;
+    } else if (serial_idx != 3 && read_string_indexed(3, value)) {
+      cached_serial_ = value;
+    }
+    if (read_string_indexed(chem_idx, value)) {
+      cached_battery_type_ = value;
+    }
+    if (!cached_manufacturer_.empty() && !cached_model_.empty()) {
+      device_strings_loaded_ = true;
+    }
   }
 
-  std::string value;
-  if (read_string_indexed(mfr_idx, value)) {
-    data.device.manufacturer = value;
-  }
-  if (read_string_indexed(product_idx, value)) {
-    data.device.model = value;
-  } else if (product_idx != 2 && read_string_indexed(2, value)) {
-    data.device.model = value;
-  }
-  if (read_string_indexed(serial_idx, value)) {
-    data.device.serial_number = value;
-  } else if (serial_idx != 3 && read_string_indexed(3, value)) {
-    data.device.serial_number = value;
-  }
-  if (read_string_indexed(chem_idx, value)) {
-    data.battery.type = value;
-  }
+  if (!cached_manufacturer_.empty()) data.device.manufacturer = cached_manufacturer_;
+  if (!cached_model_.empty()) data.device.model = cached_model_;
+  if (!cached_serial_.empty()) data.device.serial_number = cached_serial_;
+  if (!cached_battery_type_.empty()) data.battery.type = cached_battery_type_;
 }
 
 void LiebertHidProtocol::parse_status(const uint8_t *buffer, size_t len, UpsData &data) {
@@ -296,6 +328,20 @@ void LiebertHidProtocol::set_test_result(UpsData &data, uint8_t value) {
   }
 }
 
+static void log_liebert_report(const char *name, const uint8_t *buffer, size_t len) {
+  if (len == 0) {
+    ESP_LOGD(LIEBERT_TAG, "%s: empty", name);
+    return;
+  }
+  char hex[3 * 32 + 1];
+  size_t pos = 0;
+  size_t n = len < 32 ? len : 32;
+  for (size_t i = 0; i < n; i++) {
+    pos += snprintf(hex + pos, sizeof(hex) - pos, "%02X ", buffer[i]);
+  }
+  ESP_LOGD(LIEBERT_TAG, "%s len=%zu: %s", name, len, hex);
+}
+
 bool LiebertHidProtocol::read_data(UpsData &data) {
   bool success = false;
   data.device.detected_protocol = DeviceInfo::PROTOCOL_LIEBERT_HID;
@@ -303,30 +349,35 @@ bool LiebertHidProtocol::read_data(UpsData &data) {
   uint8_t buffer[limits::MAX_HID_REPORT_SIZE];
   size_t len = sizeof(buffer);
   if (read_report(REPORT_ID_STATUS, buffer, len)) {
+    log_liebert_report("status 0x01", buffer, len);
     parse_status(buffer, len, data);
     success = true;
   }
 
   len = sizeof(buffer);
   if (read_report(REPORT_ID_BATTERY, buffer, len)) {
+    log_liebert_report("battery 0x06", buffer, len);
     parse_battery(buffer, len, data);
     success = true;
   }
 
   len = sizeof(buffer);
   if (read_feature_report(REPORT_ID_LOAD_VOLTAGE, buffer, len)) {
+    log_liebert_report("load/voltage 0x07", buffer, len);
     parse_load_voltage(buffer, len, data);
     success = true;
   }
 
   len = sizeof(buffer);
   if (read_feature_report(REPORT_ID_FREQUENCY_VOLTAGE, buffer, len)) {
+    log_liebert_report("freq/outv 0x42", buffer, len);
     parse_frequency_voltage(buffer, len, data);
     success = true;
   }
 
   len = sizeof(buffer);
   if (read_feature_report(REPORT_ID_VOLTAGE, buffer, len) && len >= 3) {
+    log_liebert_report("input voltage 0x31", buffer, len);
     uint16_t voltage = static_cast<uint16_t>(buffer[1]) |
                        (static_cast<uint16_t>(buffer[2]) << 8);
     if (voltage >= static_cast<uint16_t>(voltage::MIN_VALID_VOLTAGE) &&
@@ -357,12 +408,14 @@ bool LiebertHidProtocol::read_data(UpsData &data) {
 
   len = sizeof(buffer);
   if (read_feature_report(REPORT_ID_BEEPER, buffer, len) && len >= 2) {
+    log_liebert_report("beeper 0x13", buffer, len);
     set_beeper_status(data, buffer[1]);
     success = true;
   }
 
   len = sizeof(buffer);
   if (read_feature_report(REPORT_ID_TEST, buffer, len) && len >= 2) {
+    log_liebert_report("test 0x24", buffer, len);
     set_test_result(data, buffer[1]);
     success = true;
   }

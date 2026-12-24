@@ -153,6 +153,8 @@ namespace esphome
       float fallback_nominal_voltage_{230.0f};  // European standard (230V) for international compatibility
 
       bool connected_{false};
+      bool report_descriptor_requested_{false};
+      uint8_t report_descriptor_failures_{0};
       uint32_t last_successful_read_{0};
       uint32_t consecutive_failures_{0};
       uint32_t max_consecutive_failures_{5};  // Limit re-detection attempts

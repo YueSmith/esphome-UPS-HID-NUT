@@ -56,6 +56,12 @@ class LiebertHidProtocol : public UpsProtocolBase {
   static void set_beeper_status(UpsData &data, uint8_t value);
   static void set_test_result(UpsData &data, uint8_t value);
 
+  bool device_strings_loaded_{false};
+  std::string cached_manufacturer_;
+  std::string cached_model_;
+  std::string cached_serial_;
+  std::string cached_battery_type_;
+
   static constexpr uint16_t LIEBERT_VENDOR_ID = 0x06DA;
   static constexpr uint16_t LIEBERT_PRODUCT_ID = 0xFFFF;
 
