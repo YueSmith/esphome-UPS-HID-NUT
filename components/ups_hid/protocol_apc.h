@@ -94,6 +94,14 @@ private:
   // Frequency reading methods
   void read_frequency_data(UpsData &data);
   float parse_frequency_from_report(const HidReport &report);
+
+  // Device strings cached once per connection
+  bool device_strings_loaded_{false};
+  std::string cached_manufacturer_;
+  std::string cached_model_;
+  std::string cached_serial_;
+  std::string cached_firmware_;
+  std::string cached_firmware_aux_;
 };
 
 } // namespace ups_hid

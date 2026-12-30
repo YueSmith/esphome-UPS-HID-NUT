@@ -15,6 +15,7 @@
 #include "protocol_generic.h"
 #include "esphome/core/log.h"
 #include "esphome/core/application.h"
+#include "esphome/core/controller_registry.h"
 #include <functional>
 #include <cmath>
 
@@ -38,8 +39,18 @@ void UpsHidComponent::update() {
   if (!transport_ || !transport_->is_connected()) {
     // Device not connected yet - normal during startup or after disconnection
     ESP_LOGD(TAG, log_messages::WAITING_FOR_DEVICE);
+    if (has_valid_data_ && !states_marked_unknown_) {
+      publish_unknown_state_();
+      states_marked_unknown_ = true;
+    }
+    connected_ = false;
+    active_protocol_.reset();
     report_descriptor_requested_ = false;
     report_descriptor_failures_ = 0;
+    {
+      std::lock_guard<std::mutex> lock(data_mutex_);
+      ups_data_.reset();
+    }
     return;
   }
 
@@ -49,16 +60,22 @@ void UpsHidComponent::update() {
   // descriptor, otherwise GET_REPORT keeps returning the enumeration-time
   // snapshot until the USB device is re-enumerated.
   if (!report_descriptor_requested_) {
-    esp_err_t desc_ret = transport_->fetch_report_descriptor();
-    if (desc_ret == ESP_OK) {
-      report_descriptor_requested_ = true;
-    } else {
-      report_descriptor_failures_++;
-      ESP_LOGW(TAG, "Failed to fetch HID report descriptor (%u/3): %s",
-               static_cast<unsigned>(report_descriptor_failures_), esp_err_to_name(desc_ret));
-      if (report_descriptor_failures_ >= 3) {
+    if (transport_->get_vendor_id() == 0x06DA) {
+      esp_err_t desc_ret = transport_->fetch_report_descriptor();
+      if (desc_ret == ESP_OK) {
         report_descriptor_requested_ = true;
+      } else {
+        report_descriptor_failures_++;
+        ESP_LOGW(TAG, "Failed to fetch HID report descriptor (%u/3): %s",
+                 static_cast<unsigned>(report_descriptor_failures_), esp_err_to_name(desc_ret));
+        if (report_descriptor_failures_ >= 3) {
+          report_descriptor_requested_ = true;
+        }
       }
+    } else {
+      // Only the Phoenixtec/Liebert firmware was observed to require an
+      // explicit report-descriptor request; skip it for other vendors.
+      report_descriptor_requested_ = true;
     }
   }
 
@@ -83,6 +100,8 @@ void UpsHidComponent::update() {
   // Normal data reading with active protocol
   if (read_ups_data()) {
     update_sensors();
+    has_valid_data_ = true;
+    states_marked_unknown_ = false;
     consecutive_failures_ = 0;
     last_successful_read_ = millis();
     
@@ -92,12 +111,51 @@ void UpsHidComponent::update() {
     consecutive_failures_++;
     ESP_LOGW(TAG, log_messages::READ_FAILED, static_cast<unsigned>(consecutive_failures_));
     
+    if (has_valid_data_ && !states_marked_unknown_ && consecutive_failures_ >= 3) {
+      publish_unknown_state_();
+      states_marked_unknown_ = true;
+    }
     if (consecutive_failures_ > max_consecutive_failures_) {
       ESP_LOGW(TAG, log_messages::RESETTING_PROTOCOL);
       active_protocol_.reset();  // Force protocol re-detection on next update
       consecutive_failures_ = 0;
     }
   }
+}
+
+void UpsHidComponent::publish_unknown_state_() {
+  ESP_LOGW(TAG, "UPS data unavailable - marking entities as unknown");
+#ifdef USE_SENSOR
+  for (auto &sensor_pair : sensors_) {
+    if (sensor_pair.second != nullptr) {
+      // NaN is serialized as a non-finite value; Home Assistant maps this
+      // ESPHome sensor state to "unknown".
+      sensor_pair.second->publish_state(NAN);
+    }
+  }
+#endif
+#ifdef USE_BINARY_SENSOR
+  for (auto &sensor_pair : binary_sensors_) {
+    if (sensor_pair.second != nullptr) {
+      // Clears has_state() and notifies controllers; HA shows unknown.
+      sensor_pair.second->invalidate_state();
+    }
+  }
+#endif
+#ifdef USE_TEXT_SENSOR
+  for (auto &sensor_pair : text_sensors_) {
+    if (sensor_pair.second == nullptr) {
+      continue;
+    }
+    sensor_pair.second->set_has_state(false);
+    sensor_pair.second->state.clear();
+#ifdef USE_CONTROLLER_REGISTRY
+    ControllerRegistry::notify_text_sensor_update(sensor_pair.second);
+#else
+    sensor_pair.second->publish_state("");
+#endif
+  }
+#endif
 }
 
 void UpsHidComponent::dump_config() {

@@ -177,7 +177,7 @@ esp_err_t Esp32UsbTransport::hid_get_report(uint8_t report_type, uint8_t report_
                 
                 ESP_LOGD(ESP32_USB_TAG, "HID GET_REPORT success: received %zu bytes", *data_len);
             } else {
-                ESP_LOGW(ESP32_USB_TAG, "HID GET_REPORT: No data received");
+                ESP_LOGD(ESP32_USB_TAG, "HID GET_REPORT: No data received");
                 *data_len = 0;
                 ret = ESP_FAIL;
             }
@@ -293,7 +293,7 @@ esp_err_t Esp32UsbTransport::fetch_report_descriptor() {
         return ESP_ERR_INVALID_STATE;
     }
 
-    const size_t max_len = 512;
+    const size_t max_len = 1024;
     usb_transfer_t *transfer = nullptr;
     esp_err_t ret = usb_host_transfer_alloc(sizeof(usb_setup_packet_t) + max_len, 0, &transfer);
     if (ret != ESP_OK) {
@@ -403,7 +403,8 @@ esp_err_t Esp32UsbTransport::get_string_descriptor(uint8_t string_index,
     setup->wValue = wValue;
     setup->wIndex = wIndex;
     setup->wLength = wLength;
-    
+    memset(transfer->data_buffer + sizeof(usb_setup_packet_t), 0, max_string_len);
+
     // Use semaphore for synchronous operation
     SemaphoreHandle_t done_sem = xSemaphoreCreateBinary();
     if (!done_sem) {
@@ -428,7 +429,10 @@ esp_err_t Esp32UsbTransport::get_string_descriptor(uint8_t string_index,
     
     ret = usb_host_transfer_submit_control(device_.client_hdl, transfer);
     if (ret == ESP_OK) {
-        if (xSemaphoreTake(done_sem, pdMS_TO_TICKS(timing::USB_SEMAPHORE_TIMEOUT_MS)) == pdTRUE) {
+        // Wait longer than the HCD timeout so the completion callback cannot
+        // run after the semaphore/transfer (and its stack context) are freed.
+        const uint32_t wait_ms = timing::USB_CONTROL_TRANSFER_TIMEOUT_MS + 1000;
+        if (xSemaphoreTake(done_sem, pdMS_TO_TICKS(wait_ms)) == pdTRUE) {
             ret = ctx.result;
             if (ret == ESP_OK && ctx.actual_bytes > sizeof(usb_setup_packet_t)) {
                 // Parse the USB string descriptor
@@ -439,9 +443,10 @@ esp_err_t Esp32UsbTransport::get_string_descriptor(uint8_t string_index,
                     uint8_t bLength = desc_data[0];        // Total length of descriptor
                     uint8_t bDescriptorType = desc_data[1]; // Should be USB_B_DESCRIPTOR_TYPE_STRING (0x03)
                     
-                    if (bDescriptorType == USB_B_DESCRIPTOR_TYPE_STRING && bLength >= 2) {
+                    if (bDescriptorType == USB_B_DESCRIPTOR_TYPE_STRING && bLength >= 2 &&
+                        static_cast<size_t>(bLength) <= desc_len) {
                         // USB string descriptors are UTF-16LE encoded, skip the 2-byte header
-                        size_t string_data_len = std::min(static_cast<size_t>(bLength - 2), desc_len - 2);
+                        size_t string_data_len = static_cast<size_t>(bLength - 2);
                         uint8_t *string_data = desc_data + 2;
                         
                         // Convert UTF-16LE to ASCII (simplified, handles ASCII characters)
@@ -464,7 +469,9 @@ esp_err_t Esp32UsbTransport::get_string_descriptor(uint8_t string_index,
                         
                         ESP_LOGI(ESP32_USB_TAG, "USB string descriptor %d: \"%s\"", string_index, result.c_str());
                     } else {
-                        ESP_LOGW(ESP32_USB_TAG, "Invalid string descriptor: type=0x%02X, length=%d", bDescriptorType, bLength);
+                        ESP_LOGW(ESP32_USB_TAG, "Invalid string descriptor: type=0x%02X, bLength=%d, actual=%zu",
+                                 bDescriptorType, bLength, desc_len);
+                        result.clear();
                         ret = ESP_ERR_INVALID_RESPONSE;
                     }
                 } else {
